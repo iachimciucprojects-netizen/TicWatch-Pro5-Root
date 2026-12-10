@@ -3,7 +3,9 @@
 > **Прогресс за сегодня:** я получил полную власть над своими часами.
 > TicWatch Pro 5 (`dace`, build 379, Wear OS 4) — **рут получен** через Magisk 28.1.
 
-![video](ticwatch-root-vertical.mp4)
+<video src="https://github.com/iachimciucprojects-netizen/TicWatch-Pro5-Root/raw/main/ticwatch-root-vertical.mp4" controls width="360"></video>
+
+▶ **[Смотреть видео](https://github.com/iachimciucprojects-netizen/TicWatch-Pro5-Root/raw/main/ticwatch-root-vertical.mp4)** — вертикаль 1080×1920, 73 с, озвучка моим голосом.
 
 ## Как я к этому пришёл
 
