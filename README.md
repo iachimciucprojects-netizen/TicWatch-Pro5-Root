@@ -25,24 +25,149 @@
 
 **Слава богу — получилось.** Теперь эти часы полностью мои.
 
-## Рабочий рецепт (кратко)
+---
 
-- Устройство: TicWatch Pro 5 `dace`, build 379, Wear OS 4 / Android 13, **userspace armeabi-v7a (32-bit!)**.
-- Root через **init_boot.img** (не boot.img), Magisk **28.1**.
-- Ключ: патчить **32-битными (armeabi-v7a)** бинарниками из APK Magisk
-  (`libmagiskboot.so`, `libmagiskinit.so`, `libmagisk.so`, `libinit-ld.so`).
-  64-битные дают bootloop (нет `/system/bin/linker64`).
-- Патч на самих часах:
-  `KEEPVERITY=true KEEPFORCEENCRYPT=true PATCHVBMETAFLAG=false RECOVERYMODE=false BOOTMODE=true PREINITDEVICE=cache sh boot_patch.sh init_boot.img`
-- Прошивка: `fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img` (+ `vbmeta_system`),
-  затем `fastboot flash init_boot new-boot.img`, reboot.
-- Fastboot: зажать обе кнопки ~8 с. Прошивка — через самодельный дата-кабель.
+# Полный пошаговый гайд
 
-## Благодарности
+> ⚠️ **Делайте это только со своими часами и только на свой страх и риск.**
+> Разблокировка загрузчика **стирает все данные** и **лишает гарантии**. Ошибка при пайке
+> питания может **повредить часы**. Я описываю то, что сработало лично у меня на
+> `dace` build **379**; на другой прошивке образы будут другими.
 
-- DIY дата-кабель — метод *Mouhannad Sukkar (@TheUltimateOne)*, XDA.
-- Сообщество XDA (ветка *Ticwatch 5 Pro Development/Hacking*), где выяснилось про 32-битную архитектуру.
-- Magisk — *topjohnwu*.
+## 0. Устройство, на котором это проверено
+
+- TicWatch Pro 5, кодовое имя **`dace`**, модель WH12088.
+- Build: `Mobvoi/dace/dace:13/TMDB.240925.002/379:user/release-keys`, Wear OS 4 (Android 13), патч 2024-11-01.
+- **Userspace 32-битный:** `ro.product.cpu.abi = armeabi-v7a`, abilist `armeabi-v7a,armeabi` (**arm64 нет**), хотя ядро arm64. Это и есть главный подвох (см. шаг 4).
+
+## 1. Что понадобится
+
+- Компьютер с установленными **adb** и **fastboot** (Android platform-tools).
+- **Самодельный дата-кабель** (шаг 2) — без него ПК часы не видит.
+- **Magisk 28.1** APK — [github.com/topjohnwu/Magisk](https://github.com/topjohnwu/Magisk/releases).
+- Твой **родной `init_boot.img`** для build 379 (из официального OTA/factory-образа Google для `dace`).
+- Терпение и резервная копия всего, что есть на часах, — загрузчик всё сотрёт.
+
+## 2. Самодельный дата-кабель (пого-пины)
+
+Начиная с Pro 3 Mobvoi оставила в зарядном кабеле **только две линии** (питание), а линии
+данных **D+/D−** не разведены — поэтому часы и «не видно» на ПК. Задача — добавить две
+линии данных на нужные контакты.
+
+**Распиновка** (часы экраном **вниз**, надпись «TICWATCH / MOBVOI» читается ровно,
+контакты слева направо):
+
+| Контакт (слева→направо) | Назначение | Типичный цвет USB |
+|---|---|---|
+| 1 (крайний) | **VCC +5 В** | красный |
+| 2 (средний) | **D−** | белый |
+| 3 (средний) | **D+** | зелёный |
+| 4 (крайний) | **GND** | чёрный |
+
+То есть **два крайних контакта — питание** (VCC и GND), **два средних — данные** (D−/D+).
+
+**Способ «два USB-кабеля» (@TheUltimateOne, самый простой):**
+
+1. Оставь **штатную зарядную подставку** — она уже даёт **VCC и GND** (крайние контакты).
+2. Возьми **второй, ненужный USB-кабель**, срежь разъём, зачисти **зелёный (D+)** и **белый (D−)** провода (остальные не нужны).
+3. Подведи эти два провода к **двум средним** пого-контактам (D−/D+). Можно аккуратно припаять тонкие проводки/пого-пины и зафиксировать, либо прижать — главное **стабильный контакт**.
+4. «Земля» второго кабеля должна быть общей с землёй питания (обычно уже так, если питание и данные идут от одного USB-хаба/ПК).
+
+**Важно про полярность и безопасность:**
+- **Проверь VCC и GND мультиметром до включения.** Перепутанное **питание** может сжечь часы.
+- Перепутать **D+ и D−** не страшно: часы просто не определятся — тогда **поменяй два средних провода местами**.
+- Контакт плавающий/дёрганый — это нормально для такой самоделки; я использовал скрипт с авто-повтором прошивки. Прижимай плотно.
+
+Проверка связи:
+```bash
+adb devices      # часы должны появиться (в системе — разрешить отладку/«Доверять ПК»)
+```
+Источники метода и распиновки — в разделе «Благодарности».
+
+## 3. Разблокировка загрузчика (СОТРЁТ ВСЁ)
+
+Включи на часах **режим разработчика** (Настройки → О часах → тапнуть по сборке 7 раз),
+затем **Отладка по ADB** и **OEM unlock**.
+
+```bash
+adb reboot bootloader
+fastboot flashing unlock      # подтверди на часах физическими кнопками
+```
+> Fastboot без adb: выключи часы, затем зажми **обе боковые кнопки ~8–10 с** до вибрации → меню загрузчика.
+> Прошивка идёт по USB независимо от выбранного пункта меню (SHIPMODE/START не выбирай).
+
+## 4. Патч Magisk **32-битными** бинарниками (ключевой шаг)
+
+Причина всех моих bootloop'ов: я шил **arm64 (64-бит)** magiskinit/magisk, а система 32-битная →
+64-битный `magisk` не находит `/system/bin/linker64` → magiskinit падает на старте → логотип → чёрный экран.
+
+Нужно взять именно **armeabi-v7a (32-бит)** библиотеки из APK Magisk:
+
+1. Распакуй `Magisk-v28.1.apk` (это zip) и достань из `lib/armeabi-v7a/`:
+   - `libmagiskboot.so` → `magiskboot`
+   - `libmagiskinit.so` → `magiskinit`
+   - `libmagisk.so` → `magisk`
+   - `libinit-ld.so` → `init-ld`
+   - плюс из `assets/`: `boot_patch.sh`, `util_functions.sh`, `stub.apk`.
+   Все четыре `.so` должны быть **ELF 32-bit ARM** (проверь `file magisk`).
+2. Положи туда же свой `init_boot.img` (build 379) и **патчи прямо на часах** по adb:
+```bash
+adb push magisk* init-ld boot_patch.sh util_functions.sh stub.apk init_boot.img /data/local/tmp/mg/
+adb shell "cd /data/local/tmp/mg && \
+  KEEPVERITY=true KEEPFORCEENCRYPT=true PATCHVBMETAFLAG=false \
+  RECOVERYMODE=false BOOTMODE=true PREINITDEVICE=cache \
+  sh boot_patch.sh init_boot.img"
+adb pull /data/local/tmp/mg/new-boot.img .
+```
+(`PREINITDEVICE=cache` — то, что выдаёт `./magisk --preinit-device` на этом устройстве.)
+
+## 5. Прошивка
+
+```bash
+adb reboot bootloader
+# снять verity/verification (мы это делали во время попыток)
+fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img
+fastboot --disable-verity --disable-verification flash vbmeta_system vbmeta_system.img
+# прошить пропатченный init_boot (НЕ boot!)
+fastboot flash init_boot new-boot.img
+fastboot reboot
+```
+Прошивка **init_boot сохраняет данные** — повторного сброса не будет. Часы загружаются в Wear OS, root внутри.
+
+## 6. Проверка рута
+
+- Установи **Magisk 28.1 APK** на часы, открой — он закончит настройку.
+- В Magisk → **Superuser** включи доступ для оболочки (ADB), если нужен `adb root`.
+- Проверка: `adb shell su -c id` → должно быть `uid=0(root)`.
+
+> **Не обновляй Magisk из приложения** (предлагает 30.x) и **не ставь OTA** — слетит.
+
+## 7. Восстановление / анрут / ре-лок
+
+```bash
+# вернуть сток init_boot (анрут, часы грузятся как прежде)
+fastboot flash init_boot init_boot_STOCK_379.img && fastboot reboot
+
+# полностью застоковать и залочить (тоже стирает данные)
+fastboot flash init_boot init_boot_STOCK_379.img
+fastboot flashing lock
+```
+
+## 8. Полезные скрипты (Magisk `service.d`)
+
+Кладутся в `/data/adb/service.d/` (root), запускаются на каждой загрузке. Копии — в этом репозитории, папка [`service.d/`](service.d/):
+
+- **`block-mobvoi.sh`** — фаервол против телеметрии Mobvoi (в т.ч. маршрут Bluetooth-прокси через `lo` → порт 34031).
+- **`stop-wifi-log.sh`** — убивает логгер `cnss_diag`, который пишет ~10 МБ/мин и жрёт батарею/память.
+- **`no-autorotate.sh`** — держит автоповорот экрана выключенным. На этих часах система **молча включает автоповорот обратно посреди работы, без перезагрузки**, поэтому одного `settings put` мало — скрипт поднимает отдельный keeper-цикл (`setsid`, переустанавливает каждые 10 с).
+
+## Благодарности и источники
+
+- DIY дата-кабель и распиновка — метод *Mouhannad Sukkar (@TheUltimateOne)*, XDA:
+  [How To Make Data Cable For Ticwatch Pro 3 / 5](https://xdaforums.com/t/guide-how-to-make-data-cable-for-ticwatch-pro-3-5-the-easiest-ever.4648785/).
+- Ветка [Ticwatch 5 Pro Development/Hacking](https://xdaforums.com/t/ticwatch-5-pro-development-hacking.4620943/) — где выяснилось про 32-битную архитектуру.
+- Распиновка (сверка цветов/контактов) — также [AsteroidOS wiki: Rubyfish](https://wiki.asteroidos.org/index.php/Rubyfish).
+- Magisk — *topjohnwu*: [github.com/topjohnwu/Magisk](https://github.com/topjohnwu/Magisk).
 
 ---
 *Серийный номер устройства на кадрах скрыт намеренно. Делайте такое только со своим устройством — разблокировка загрузчика стирает все данные и лишает гарантии.*
